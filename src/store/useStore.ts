@@ -2,7 +2,7 @@ import type { AgentProfile } from '../data/openbotSource';
 import { create } from 'zustand';
 import type { Employee, Status } from '../types';
 import { STATUS_LABEL } from '../constants';
-import { fetchAgentProfilesAsync, closeOpenBotDbAsync, shirtColorFor } from '../data/openbotSource';
+import { fetchAgentProfilesAsync, closeOpenBotDbAsync, shirtColorFor, getLastSyncedAt } from '../data/openbotSource';
 import type { ThemeMode } from '../theme';
 import type { DaylightMode } from '../office/DayCycle';
 import { CHARACTER_STYLES, FLOOR_STYLES, PLANT_STYLES, type CharacterStyle, type FloorStyle, type PlantStyle } from '../office/AssetGenerator';
@@ -116,6 +116,8 @@ interface State {
   settingsOpen: boolean;
   exited: boolean;
   source: SourceState;
+  /** Relay mode only: when the VPS last heard from the sync agent (epoch ms). */
+  syncedAt: number | null;
   select: (id: string | null) => void;
   focusAgent: (id: string) => void;
   setFollowSelected: (v: boolean) => void;
@@ -195,6 +197,7 @@ export const useStore = create<State>((set, get) => ({
   settingsOpen: false,
   exited: false,
   source: { source: 'pending', reason: null },
+  syncedAt: null,
   select: (id) => set((s) => ({ selectedId: id, followSelected: id ? s.followSelected : false })),
   focusAgent: (id) => set({ selectedId: id, followSelected: true }),
   setFollowSelected: (followSelected) => set({ followSelected }),
@@ -275,7 +278,7 @@ export const useStore = create<State>((set, get) => ({
         profiles.length === 0
           ? { kind: 'empty' as const, reason: 'no agents found' }
           : { kind: 'ok' as const, employees: profiles.map(toEmployee) };
-      set(resolveSource(source, employees, outcome, mockEmployees));
+      set({ ...resolveSource(source, employees, outcome, mockEmployees), syncedAt: getLastSyncedAt() });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       set(resolveSource(source, employees, { kind: 'error', reason }, mockEmployees));

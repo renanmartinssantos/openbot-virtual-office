@@ -1,0 +1,25 @@
+# Relay deployment for a VPS (e.g. Coolify): the office does not read
+# openbot.db here; it serves the snapshot pushed by `npm run sync` from the
+# machine that runs OpenBot. See docs/DEPLOY_VPS.md.
+services:
+  virtual-office:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_OFFICE_POLL_MS: ${VITE_OFFICE_POLL_MS:-}
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      OFFICE_MODE: relay
+      OFFICE_SYNC_TOKEN: ${OFFICE_SYNC_TOKEN:?set OFFICE_SYNC_TOKEN}
+      OFFICE_BASIC_AUTH: ${OFFICE_BASIC_AUTH:-}
+      OFFICE_SNAPSHOT_FILE: /data/snapshot.json
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:?set ALLOWED_HOSTS to your domain}
+    volumes:
+      - office-data:/data
+    expose:
+      - "3000"
+
+volumes:
+  office-data:

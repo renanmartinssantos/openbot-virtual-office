@@ -25,10 +25,14 @@ import { measureWorkspaceFootprint } from './workspaceSize.node.ts';
 export function resolveDbPath(): string {
   const env = z.object({ OPENBOT_DB_PATH: z.string().optional() }).parse(process.env ?? {});
   const configured = env.OPENBOT_DB_PATH?.trim();
-  return (
-    configured ||
-    `${process.env.HOME ?? ''}/Library/Application Support/OpenBot/openbot.db`
-  );
+  if (configured) return configured;
+  if (process.platform === 'win32') {
+    return `${process.env.APPDATA ?? ''}\\OpenBot\\openbot.db`;
+  }
+  if (process.platform === 'linux') {
+    return `${process.env.XDG_CONFIG_HOME ?? `${process.env.HOME ?? ''}/.config`}/OpenBot/openbot.db`;
+  }
+  return `${process.env.HOME ?? ''}/Library/Application Support/OpenBot/openbot.db`;
 }
 
 // ---------------------------------------------------------------------------

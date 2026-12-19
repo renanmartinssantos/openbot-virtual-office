@@ -191,6 +191,13 @@ docker compose up -d --build
 
 The multi-stage `Dockerfile` builds on `node:22-alpine`, bundles the server into a single minified ESM file (`dist-server/server.mjs`), strips `better-sqlite3` to its runtime binary only, and runs as non-root `USER node` with a `/healthz` health check.
 
+### Remote deployment (VPS, relay mode)
+When OpenBot runs on a laptop and the office should live on a server, run the office with
+`OFFICE_MODE=relay` and push snapshots from the laptop with `npm run sync` (outbound HTTPS +
+bearer token, the database never leaves the laptop). Optional `OFFICE_BASIC_AUTH=user:password`
+puts a login in front of the office. Step-by-step for Coolify + Windows:
+[`docs/DEPLOY_VPS.md`](docs/DEPLOY_VPS.md).
+
 ### Individual verification gates
 ```bash
 node scripts/verify-monitor.mjs        # phase × seated matrix + monitor source guards

@@ -26,6 +26,8 @@ import {
 import { AGENT_PHASES } from "../types";
 import type { AgentPhase } from "../types";
 
+const SYNC_STALE_MS = 30_000;
+
 const ROOM_JUMPS: readonly {
   label: string;
   x: number;
@@ -76,6 +78,7 @@ export default function HUD() {
     exited,
     setExited,
     source,
+    syncedAt,
     focusAgent,
     focusPoint,
     zoomPercent,
@@ -83,6 +86,9 @@ export default function HUD() {
     hoveredAgent,
   } = useStore();
   const [now, setNow] = useState(Date.now());
+  // Relay mode: the sync agent next to OpenBot pushes every few seconds, so a
+  // snapshot older than this means the machine running OpenBot is asleep or offline.
+  const syncStale = syncedAt !== null && now - syncedAt > SYNC_STALE_MS;
   const [sidebarVisible, setSidebarVisible] = useState(() =>
     typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? !window.matchMedia("(max-width: 700px)").matches
@@ -251,14 +257,20 @@ export default function HUD() {
                 <h2>Team activity</h2>
                 <span
                   className="source-badge"
-                  data-source={source.source}
-                  title={source.reason ?? `source: ${source.source}`}
+                  data-source={syncStale ? "stale" : source.source}
+                  title={
+                    syncStale && syncedAt !== null
+                      ? `OpenBot offline · last sync ${new Date(syncedAt).toLocaleString()}`
+                      : (source.reason ?? `source: ${source.source}`)
+                  }
                 >
-                  {source.source === "openbot"
-                    ? "Live"
-                    : source.source === "mock"
-                      ? "Mock"
-                      : "Connecting"}
+                  {syncStale && syncedAt !== null
+                    ? `Offline · ${new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                    : source.source === "openbot"
+                      ? "Live"
+                      : source.source === "mock"
+                        ? "Mock"
+                        : "Connecting"}
                 </span>
                 <span>
                   {source.source === "pending"

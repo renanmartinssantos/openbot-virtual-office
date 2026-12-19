@@ -53,7 +53,7 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/dist-server/server.mjs ./dist-server/server.mjs
 COPY --from=builder /app/runtime_modules/better-sqlite3 ./node_modules/better-sqlite3
 
-RUN chown -R node:node /app
+RUN mkdir -p /data && chown -R node:node /app /data
 USER node
 
 EXPOSE 3000

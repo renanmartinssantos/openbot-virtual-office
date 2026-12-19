@@ -11,6 +11,13 @@ import { createHash } from 'node:crypto';
 import { dirname, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { fetchAgentProfiles, closeOpenBotDb, resolveDbPath } from './src/data/openbotSource.node.ts';
+import {
+  getSnapshot,
+  isAuthorizedSync,
+  isRelayMode,
+  storeSnapshot,
+  syncPayloadSchema,
+} from './src/data/relaySnapshot.node.ts';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
@@ -186,7 +193,7 @@ function writeDiskCache(url: string, bytes: Buffer, mime: string): void {
  * to the last in-memory copy and then to the on-disk cache, so the sidebar
  * never blanks out when the avatar service is unreachable.
  */
-async function loadProfileAvatar(): Promise<AvatarHit | null> {
+export async function loadProfileAvatar(): Promise<AvatarHit | null> {
   const config = readOpenBotConfig();
   if (!config) return null;
 
@@ -261,7 +268,7 @@ type WorkspaceProfile = { name: string | null };
  * OpenBot may list several team servers, but this chooses one member across all
  * of them, which matches the single roster the office draws from `openbot.db`.
  */
-function loadWorkspaceProfile(): WorkspaceProfile {
+export function loadWorkspaceProfile(): WorkspaceProfile {
   const config = readOpenBotConfig();
   if (!config) return { name: null };
   const chosen = pickActiveMember(config);
@@ -306,6 +313,20 @@ function handleAgentsRequest(req: IncomingMessage, res: ServerResponse): void {
     return;
   }
 
+  if (isRelayMode()) {
+    // Relay: serve the last snapshot pushed by the sync agent. 503 until the
+    // first push, so the client shows `Connecting` / mock exactly as it does
+    // for a missing database. The receive time rides along in a header so the
+    // UI can tell a fresh board from a stale one.
+    const snap = getSnapshot();
+    if (!snap) {
+      sendJson(res, 503, { error: 'No snapshot received yet' }, {}, method === 'HEAD');
+      return;
+    }
+    sendJson(res, 200, snap.agents, { 'X-Office-Synced-At': new Date(snap.receivedAt).toISOString() }, method === 'HEAD');
+    return;
+  }
+
   try {
     if (!existsSync(resolveDbPath())) {
       sendJson(res, 500, { error: 'Agent data unavailable' }, {}, method === 'HEAD');
@@ -347,6 +368,26 @@ function handleAvatarRequest(req: IncomingMessage, res: ServerResponse): void {
     return;
   }
 
+  if (isRelayMode()) {
+    const stored = getSnapshot()?.avatar ?? null;
+    if (!stored) {
+      res.writeHead(204, { 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+      res.end();
+      return;
+    }
+    const bytes = Buffer.from(stored.data, 'base64');
+    res.writeHead(200, {
+      'Content-Type': stored.mime,
+      'Content-Length': bytes.length,
+      'Cache-Control': 'no-store',
+      'X-Office-Avatar-Source': 'relay',
+      ...SECURITY_HEADERS,
+    });
+    if (method === 'HEAD') res.end();
+    else res.end(bytes);
+    return;
+  }
+
   (async () => {
     // 204 is the "no avatar" signal: the UI shows its generated mark.
     const avatar = await loadProfileAvatar();
@@ -381,7 +422,75 @@ function handleProfileRequest(req: IncomingMessage, res: ServerResponse): void {
   }
 
   // `name: null` is a normal answer: the sidebar falls back to "Workspace".
-  sendJson(res, 200, loadWorkspaceProfile(), {}, method === 'HEAD');
+  const profile = isRelayMode() ? (getSnapshot()?.profile ?? { name: null }) : loadWorkspaceProfile();
+  sendJson(res, 200, profile, {}, method === 'HEAD');
+}
+
+const SYNC_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
+ * `POST /api/sync` — relay mode only. The sync agent next to OpenBot pushes the
+ * browser-safe snapshot here with `Authorization: Bearer <OFFICE_SYNC_TOKEN>`.
+ * Outside relay mode the route does not exist (404), so a normal local install
+ * keeps its "no write path" guarantee.
+ */
+function handleSyncRequest(req: IncomingMessage, res: ServerResponse): void {
+  if (!isRelayMode()) {
+    sendJson(res, 404, { error: 'Not found' });
+    return;
+  }
+  if (!isAllowedHost(req.headers.host)) {
+    sendJson(res, 421, { error: 'Misdirected request' });
+    return;
+  }
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { error: 'Method not allowed' }, { Allow: 'POST' });
+    return;
+  }
+  if (!isAuthorizedSync(req.headers.authorization)) {
+    sendJson(res, 401, { error: 'Unauthorized' });
+    return;
+  }
+  const declared = Number(req.headers['content-length'] ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > SYNC_MAX_BYTES) {
+    sendJson(res, 413, { error: 'Payload too large' });
+    req.resume();
+    return;
+  }
+
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let aborted = false;
+  req.on('data', (chunk: Buffer) => {
+    if (aborted) return;
+    size += chunk.length;
+    if (size > SYNC_MAX_BYTES) {
+      aborted = true;
+      sendJson(res, 413, { error: 'Payload too large' });
+      req.resume();
+      return;
+    }
+    chunks.push(chunk);
+  });
+  req.on('end', () => {
+    if (aborted) return;
+    let parsed;
+    try {
+      parsed = syncPayloadSchema.safeParse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    } catch {
+      sendJson(res, 400, { error: 'Invalid JSON' });
+      return;
+    }
+    if (!parsed.success) {
+      sendJson(res, 400, { error: 'Invalid payload' });
+      return;
+    }
+    storeSnapshot(parsed.data);
+    sendJson(res, 200, { ok: true, agents: parsed.data.agents.length });
+  });
+  req.on('error', () => {
+    if (!res.headersSent) sendJson(res, 400, { error: 'Bad request' });
+  });
 }
 
 /** Shared API dispatcher used by Vite dev/preview and the standalone Node server. */
@@ -399,6 +508,10 @@ export function handleOpenBotApi(req: IncomingMessage, res: ServerResponse): boo
     handleProfileRequest(req, res);
     return true;
   }
+  if (pathname === '/api/sync') {
+    handleSyncRequest(req, res);
+    return true;
+  }
   return false;
 }
 
@@ -409,6 +522,7 @@ export function openBotApiPlugin(): Plugin {
       server.middlewares.use('/api/agents', handleAgentsRequest);
       server.middlewares.use('/api/office-avatar', handleAvatarRequest);
       server.middlewares.use('/api/office-profile', handleProfileRequest);
+      server.middlewares.use('/api/sync', handleSyncRequest);
       // Vite has no plugin `close` hook; the dev server's own lifecycle event is
       // the supported place to release the SQLite handle.
       server.httpServer?.on('close', closeOpenBotDb);
@@ -417,6 +531,7 @@ export function openBotApiPlugin(): Plugin {
       server.middlewares.use('/api/agents', handleAgentsRequest);
       server.middlewares.use('/api/office-avatar', handleAvatarRequest);
       server.middlewares.use('/api/office-profile', handleProfileRequest);
+      server.middlewares.use('/api/sync', handleSyncRequest);
       server.httpServer?.on('close', closeOpenBotDb);
     },
   };

@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { handleOpenBotApi } from './vite-plugin-openbot.ts';
 import { closeOpenBotDb } from './src/data/openbotSource.node.ts';
 
@@ -122,7 +123,42 @@ function handleStatic(req: IncomingMessage, res: ServerResponse): void {
   sendText(res, 404, 'Not found');
 }
 
+// Optional HTTP Basic auth for a public deployment (e.g. a VPS): set
+// OFFICE_BASIC_AUTH=user:password. `/healthz` stays open for the container
+// health check and `/api/sync` stays open because it has its own bearer token.
+const BASIC_AUTH = process.env.OFFICE_BASIC_AUTH?.trim() || '';
+const BASIC_AUTH_DIGEST = BASIC_AUTH ? createHash('sha256').update(BASIC_AUTH).digest() : null;
+const AUTH_EXEMPT = new Set(['/healthz', '/api/sync']);
+
+function passesBasicAuth(req: IncomingMessage): boolean {
+  if (!BASIC_AUTH_DIGEST) return true;
+  const pathname = (req.url ?? '/').split('?')[0];
+  if (AUTH_EXEMPT.has(pathname)) return true;
+  const match = /^Basic\s+(.+)$/i.exec(req.headers.authorization?.trim() ?? '');
+  if (!match) return false;
+  let decoded: string;
+  try {
+    decoded = Buffer.from(match[1], 'base64').toString('utf8');
+  } catch {
+    return false;
+  }
+  return timingSafeEqual(createHash('sha256').update(decoded).digest(), BASIC_AUTH_DIGEST);
+}
+
+if (BASIC_AUTH && !BASIC_AUTH.includes(':')) {
+  console.warn('OFFICE_BASIC_AUTH must look like user:password; every request will be refused.');
+}
+
 const server = createServer((req, res) => {
+  if (!passesBasicAuth(req)) {
+    res.writeHead(401, {
+      'WWW-Authenticate': 'Basic realm="OpenBot Virtual Office", charset="UTF-8"',
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end('Authentication required');
+    return;
+  }
   if (handleOpenBotApi(req, res)) return;
   handleStatic(req, res);
 });

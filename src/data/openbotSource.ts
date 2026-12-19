@@ -122,6 +122,16 @@ export class AgentSourceError extends Error {
   }
 }
 
+// Relay deployments (office on a VPS, fed by scripts/sync-agent.ts) stamp each
+// roster with the time the server last heard from the sync agent. Local
+// installs send no header, which leaves this at null.
+let lastSyncedAt: number | null = null;
+
+/** Epoch ms of the last relay sync, or null when the server reads the DB directly. */
+export function getLastSyncedAt(): number | null {
+  return lastSyncedAt;
+}
+
 export async function fetchAgentProfilesAsync(): Promise<AgentProfile[]> {
   let res: Response;
   try {
@@ -132,6 +142,9 @@ export async function fetchAgentProfilesAsync(): Promise<AgentProfile[]> {
     );
   }
   if (!res.ok) throw new AgentSourceError(`${API_ENDPOINT} returned HTTP ${res.status}`);
+  const syncedHeader = res.headers?.get?.('x-office-synced-at') ?? null;
+  const syncedMs = syncedHeader ? Date.parse(syncedHeader) : Number.NaN;
+  lastSyncedAt = Number.isFinite(syncedMs) ? syncedMs : null;
   let data: unknown;
   try {
     data = await res.json();

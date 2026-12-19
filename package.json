@@ -27,6 +27,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "start": "node server.ts",
+    "sync": "node scripts/sync-agent.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
