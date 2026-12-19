@@ -36,7 +36,11 @@ certificado. Depois pode ligar, com SSL em modo *Full (strict)*.
 
 ## 3. Coolify
 
-1. **+ New Resource → Public/Private Repository** → este repositório, branch com o código de sync.
+1. **+ New Resource → Private Repository (with GitHub App)** → `renanmartinssantos/openbot-office`,
+   branch `main`. O repositório é privado, então o Coolify precisa de acesso: em
+   **Sources → + Add → GitHub App**, crie o app do Coolify e instale só nesse repositório. (Alternativa:
+   **Private Repository (with Deploy Key)**, colando a chave pública que o Coolify gera em
+   *GitHub → repo → Settings → Deploy keys*, só leitura.)
 2. **Build Pack: Dockerfile** (usa o `Dockerfile` da raiz).
 3. **Domains:** `https://openbotoffice.arvanalabs.io`. O Traefik do Coolify cuida do HTTPS.
 4. **Ports Exposes:** `3000`.
@@ -68,10 +72,11 @@ No navegador, depois do login, o selo fica **Connecting** e cai para **Mock** at
 
 ## 4. Notebook (Windows)
 
-Pré-requisitos: **Git** e **Node.js 22.18+** (o LTS 24 serve).
+Pré-requisitos: **Git** e **Node.js 22.18+** (o LTS 24 serve). O repositório é privado, então o
+`git clone` pede login no GitHub (o Git for Windows abre o navegador na primeira vez).
 
 ```powershell
-git clone https://github.com/renanmartinssantos/openbot-virtual-office.git C:\openbot-virtual-office
+git clone https://github.com/renanmartinssantos/openbot-office.git C:\openbot-virtual-office
 cd C:\openbot-virtual-office
 npm install
 copy .env.sync.example .env.sync
