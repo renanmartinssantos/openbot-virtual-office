@@ -72,6 +72,10 @@ No navegador, depois do login, o selo fica **Connecting** e cai para **Mock** at
 
 ## 4. Notebook (Windows)
 
+> **Rode no Windows, não no WSL.** Pelo WSL o banco aparece em `/mnt/c/...`, e o SQLite não consegue
+> ler um banco em modo WAL por esse caminho (`disk I/O error`). Use o PowerShell com o Node para
+> Windows, e uma pasta clonada pelo próprio Windows (o `node_modules` do WSL não serve no Windows).
+
 Pré-requisitos: **Git** e **Node.js 22.18+** (o LTS 24 serve). O repositório é privado, então o
 `git clone` pede login no GitHub (o Git for Windows abre o navegador na primeira vez).
 
@@ -137,6 +141,7 @@ Log em `C:\openbot-virtual-office\sync.log`. O agente se recupera sozinho quando
 | Sintoma | Causa |
 |---|---|
 | Selo **Offline · HH:MM** | a VPS não recebe sync há mais de 30 s: notebook dormindo, sem rede ou agente parado |
+| Agente loga `disk I/O error` | está rodando no WSL lendo `/mnt/c/...`; rode pelo PowerShell (Node para Windows) |
 | Agente loga `HTTP 401` | `OFFICE_SYNC_TOKEN` diferente nos dois lados |
 | Agente loga `HTTP 421` | `ALLOWED_HOSTS` na VPS não tem o domínio |
 | Agente loga `HTTP 404` | a VPS não está com `OFFICE_MODE=relay` |

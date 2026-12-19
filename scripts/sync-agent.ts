@@ -131,7 +131,17 @@ async function loop(): Promise<void> {
   setTimeout(() => void loop(), delay);
 }
 
-console.log(`[sync] reading ${resolveDbPath()}`);
+const dbPath = resolveDbPath();
+console.log(`[sync] reading ${dbPath}`);
+// SQLite in WAL mode needs shared-memory locking, which WSL's /mnt/<drive>
+// mount (9p/drvfs) does not provide: every read fails with "disk I/O error".
+if (process.platform === 'linux' && /^\/mnt\/[a-z]\//i.test(dbPath)) {
+  console.warn(
+    '[sync] WARNING: this looks like WSL reading a Windows drive. SQLite cannot read OpenBot\'s\n' +
+      '[sync] database through /mnt/<drive> ("disk I/O error"). Run the agent with Node for Windows\n' +
+      '[sync] instead (PowerShell: cd C:\\openbot-virtual-office; npm install; npm run sync).',
+  );
+}
 console.log(`[sync] pushing to ${parsedUrl.origin}${parsedUrl.pathname} every ${INTERVAL_MS} ms`);
 
 const shutdown = () => {
